@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=wkaitedesk
+NoDisplay=true
+MimeType=x-scheme-handler/wkaitedesk;
+TryExec=wkaitedesk
+Exec=wkaitedesk %u
+Icon=wkaitedesk
+Terminal=false
+Type=Application
+StartupNotify=false
+StartupWMClass=wkaitedesk

@@ -1,0 +1,95 @@
+name: 构建 wkaitedesk Linux 包
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-x86_64:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 安装基础依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang cmake curl git libasound2-dev \
+            libgtk-3-dev libpulse-dev libssl-dev libvpx-dev libyuv-dev \
+            libaom-dev libopus-dev libxdo-dev libxcb-randr0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libxfixes-dev \
+            libxkbcommon-dev libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev libdrm-dev nasm \
+            ninja-build pkg-config yasm zip
+          # Ubuntu 22.04 的 libyuv-dev 不提供 libyuv.pc，需补一个构建期描述文件。
+          printf '%s\n' \
+            'prefix=/usr' \
+            'exec_prefix=${prefix}' \
+            'libdir=${prefix}/lib/x86_64-linux-gnu' \
+            'includedir=${prefix}/include/libyuv' \
+            'Name: libyuv' \
+            'Description: YUV conversion and scaling library' \
+            'Version: 0.0' \
+            'Libs: -L${libdir} -lyuv' \
+            'Cflags: -I${includedir}' \
+            | sudo tee /usr/lib/x86_64-linux-gnu/pkgconfig/libyuv.pc >/dev/null
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: '1.75'
+          components: rustfmt
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: true
+
+      - name: 安装桥接生成工具
+        run: |
+          cargo install cargo-expand --version 1.0.95 --locked
+          cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --locked
+
+      - name: 解析 Flutter 依赖
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: 生成桥接
+        run: |
+          flutter_rust_bridge_codegen             --rust-input ./src/flutter_ffi.rs             --dart-output ./flutter/lib/generated_bridge.dart             --c-output ./flutter/macos/Runner/bridge_generated.h
+
+      - name: 编译 Rust 核心
+        run: |
+          cargo build --locked --lib --release --features flutter,linux-pkg-config
+
+      - name: 编译 Flutter Linux
+        working-directory: flutter
+        run: flutter build linux --release
+
+      - name: 打包
+        run: |
+          mkdir -p release
+          tar -C flutter/build/linux/x64/release -czf             release/wkaitedesk-1.5.5-linux-x86_64.tar.gz bundle
+          cd release
+          sha256sum wkaitedesk-1.5.5-linux-x86_64.tar.gz             > wkaitedesk-1.5.5-linux-x86_64.tar.gz.sha256
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wkaitedesk-linux-x86_64
+          path: release/*
+
+      - name: 附加到 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844
+        with:
+          files: release/*

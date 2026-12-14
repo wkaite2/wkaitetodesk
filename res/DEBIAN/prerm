@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+if [ "$1" = remove ] || [ "$1" = upgrade ]; then
+    if [ -x /usr/bin/systemctl ]; then
+        /usr/bin/systemctl stop wkaitedesk 2>/dev/null || true
+        /usr/bin/systemctl disable wkaitedesk 2>/dev/null || true
+    fi
+    rm -f /etc/systemd/system/wkaitedesk.service /usr/lib/systemd/system/wkaitedesk.service 2>/dev/null || true
+fi
+exit 0

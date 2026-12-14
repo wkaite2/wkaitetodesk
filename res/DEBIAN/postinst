@@ -1,0 +1,27 @@
+#!/bin/bash
+
+set -e
+
+if [ "$1" = configure ]; then
+
+	INITSYS=$(ls -al /proc/1/exe | awk -F' ' '{print $NF}' | awk -F'/' '{print $NF}')
+	chmod 0755 /usr/bin/wkaitedesk
+	mkdir -p /etc/wkaitedesk
+	# 保留已有的服务器配置；首次安装时复制默认正式服务器配置。
+	if [ ! -e /etc/wkaitedesk/server.toml ]; then
+		cp /usr/share/wkaitedesk/files/server.toml /etc/wkaitedesk/server.toml
+		chmod 644 /etc/wkaitedesk/server.toml
+	fi
+
+	if [ "systemd" == "$INITSYS" ]; then
+
+		if [ -e /etc/systemd/system/wkaitedesk.service ]; then
+			rm -f /etc/systemd/system/wkaitedesk.service /usr/lib/systemd/system/wkaitedesk.service /usr/lib/systemd/user/wkaitedesk.service >/dev/null  2>&1
+		fi
+		mkdir -p /usr/lib/systemd/system/
+		cp /usr/share/wkaitedesk/files/systemd/wkaitedesk.service /usr/lib/systemd/system/wkaitedesk.service
+		systemctl daemon-reload
+		systemctl enable wkaitedesk
+		systemctl restart wkaitedesk
+	fi
+fi

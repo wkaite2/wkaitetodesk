@@ -1,0 +1,11 @@
+#!/bin/sh
+# wkaitedesk 启动壳：确保核心和随包输入/视频库都能被动态链接器找到。
+HERE=/usr/share/wkaitedesk
+BUNDLED_LIBS=/usr/lib/wkaitedesk
+export LD_LIBRARY_PATH="$HERE/lib:$BUNDLED_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+cd "$HERE" || exit 1
+# 服务模式下清理上一次次启动遗留的托盘进程，避免单实例检测误判。
+case " $* " in
+  *" --service "*) pkill -f "$HERE/wkaitedesk --tray" 2>/dev/null || true ;;
+esac
+exec "$HERE/wkaitedesk" "$@"

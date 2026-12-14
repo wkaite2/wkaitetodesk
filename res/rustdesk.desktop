@@ -1,0 +1,19 @@
+[Desktop Entry]
+Name=wkaitedesk
+GenericName=远程控制
+Comment=私人远程控制软件
+Exec=wkaitedesk %u
+Icon=wkaitedesk
+Terminal=false
+Type=Application
+StartupNotify=true
+Categories=Network;RemoteAccess;GTK;
+Keywords=远程控制;内网;远程桌面;私有部署;
+Actions=new-window;
+StartupWMClass=wkaitedesk
+
+X-Desktop-File-Install-Version=0.23
+
+[Desktop Action new-window]
+Name=打开新窗口
+Exec=wkaitedesk %u

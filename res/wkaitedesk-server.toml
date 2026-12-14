@@ -1,0 +1,5 @@
+# wkaitedesk 私有服务器配置
+# 更换服务器时只修改本文件，然后执行 systemctl restart wkaitedesk。
+server = '220.154.11.66:21116'
+key = 'Bs0Kogt1I6aQfDvZFyqu3ZF7ZdRDW0evNRGO0DPX3hQ='
+api = ''

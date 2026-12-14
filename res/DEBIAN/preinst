@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+# 升级前只停止旧服务，不执行旧单元里可能过宽的 ExecStop。
+# 新版本服务单元由 postinst 重新安装并启动。
+if [ "$1" = upgrade ] || [ "$1" = install ]; then
+    if [ -x /usr/bin/systemctl ]; then
+        /usr/bin/systemctl stop wkaitedesk 2>/dev/null || true
+    fi
+fi
+exit 0

@@ -1,0 +1,7 @@
+# wkaitedesk 私有服务器配置模板
+# 安装后复制到 /etc/wkaitedesk/server.toml，修改后重启服务。
+# 不需要重新编译客户端。
+
+server = '你的服务器地址:21116'
+key = '你的服务器公钥'
+api = '可选的API地址，留空则禁用'
