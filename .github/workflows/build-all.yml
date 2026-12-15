@@ -588,26 +588,16 @@ jobs:
           fi
           echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
 
-      - name: 安装 Android vcpkg 依赖
+      - name: 安装 Android vcpkg 依赖 (arm64)
         shell: bash
         env:
           VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
         run: |
-          for triplet in arm64-android arm-neon-android; do
-            "$VCPKG_ROOT/vcpkg" install \
-              --triplet "$triplet" \
-              --overlay-ports="$PWD/res/vcpkg" \
-              --overlay-triplets="$PWD/res/vcpkg-triplets" \
-              --x-install-root="$VCPKG_ROOT/installed"
-          done
-          # scrap 的 arm 目标查找 installed/arm-android。
-          ln -sfn "$VCPKG_ROOT/installed/arm-neon-android" "$VCPKG_ROOT/installed/arm-android"
-
-      - name: 保存 vcpkg 二进制缓存
-        if: always()
-        uses: ./.github/actions/vcpkg-cache-save
-        with:
-          name: android
+          "$VCPKG_ROOT/vcpkg" install \
+            --triplet arm64-android \
+            --overlay-ports="$PWD/res/vcpkg" \
+            --overlay-triplets="$PWD/res/vcpkg-triplets" \
+            --x-install-root="$VCPKG_ROOT/installed"
 
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
@@ -662,6 +652,8 @@ jobs:
 
       - name: 编译 Rust JNI 库
         shell: bash
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
         run: |
           ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
           # hwcodec 的 bindgen 0.59 只读全局 BINDGEN_EXTRA_CLANG_ARGS，
@@ -670,12 +662,25 @@ jobs:
           cargo ndk --platform 22 -t arm64-v8a \
             -o flutter/android/app/src/main/jniLibs \
             build --locked --release --features flutter,hwcodec
+          # 再装 arm-neon 依赖会裁剪 arm64 包，所以 arm64 必须先构建完。
+          "$VCPKG_ROOT/vcpkg" install \
+            --triplet arm-neon-android \
+            --overlay-ports="$PWD/res/vcpkg" \
+            --overlay-triplets="$PWD/res/vcpkg-triplets" \
+            --x-install-root="$VCPKG_ROOT/installed"
+          ln -sfn "$VCPKG_ROOT/installed/arm-neon-android" "$VCPKG_ROOT/installed/arm-android"
           export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$ndk/sysroot -I$ndk/sysroot/usr/include -I$ndk/sysroot/usr/include/arm-linux-androideabi"
           cargo ndk --platform 22 -t armeabi-v7a \
             -o flutter/android/app/src/main/jniLibs \
             build --locked --release --features flutter,hwcodec
           test -s flutter/android/app/src/main/jniLibs/arm64-v8a/liblibrustdesk.so
           test -s flutter/android/app/src/main/jniLibs/armeabi-v7a/liblibrustdesk.so
+
+      - name: 保存 vcpkg 二进制缓存
+        if: always()
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: android
 
       - name: 编译 Android APK/AAB
         working-directory: flutter
@@ -765,12 +770,19 @@ jobs:
           cat SHA256SUMS
 
       - name: 发布到 GitHub Releases
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
-        with:
-          tag_name: ${{ needs.bridge.outputs.tag }}
-          name: wkaitedesk ${{ needs.bridge.outputs.version }}
-          target_commitish: ${{ github.sha }}
-          body_path: release-notes.md
-          files: dist/*
-          fail_on_unmatched_files: false
-          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          TAG: ${{ needs.bridge.outputs.tag }}
+          VERSION: ${{ needs.bridge.outputs.version }}
+        run: |
+          title="wkaitedesk $VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # 已存在的 Release 只更新说明，不改 target_commitish。
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$title" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$title" --notes-file release-notes.md --target "$GITHUB_SHA"
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" dist/* --clobber
