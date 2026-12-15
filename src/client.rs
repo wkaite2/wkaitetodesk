@@ -3093,6 +3093,10 @@ impl LoginConfigHandler {
     pub fn save_view_style(&mut self, value: String) {
         let mut config = self.load_config();
         config.view_style = value;
+        config.options.insert(
+            config::keys::OPTION_VIEW_STYLE_EXPLICIT.to_owned(),
+            "Y".to_owned(),
+        );
         self.save_config(config);
     }
 

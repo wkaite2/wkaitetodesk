@@ -1869,6 +1869,22 @@ impl PeerConfig {
                         store = store || store2;
                     }
                 }
+                // Desktop builds used to default to "original", which persisted the
+                // 1:1 view into peer configs even when the user never chose it. Move
+                // those configs to the new adaptive default once; an explicit choice
+                // is recorded by save_view_style so later "original" is kept.
+                if config.view_style == "original"
+                    && UserDefaultConfig::read(keys::OPTION_VIEW_STYLE) != "original"
+                    && !config
+                        .options
+                        .contains_key(keys::OPTION_VIEW_STYLE_EXPLICIT)
+                {
+                    config.view_style = "adaptive".to_owned();
+                    config
+                        .options
+                        .insert(keys::OPTION_VIEW_STYLE_EXPLICIT.to_owned(), "Y".to_owned());
+                    store = true;
+                }
                 if store {
                     config.store_(id);
                 }
@@ -2560,8 +2576,10 @@ impl UserDefaultConfig {
         match key {
             #[cfg(any(target_os = "android", target_os = "ios"))]
             keys::OPTION_VIEW_STYLE => self.get_string(key, "adaptive", vec!["original"]),
+            // Scale to the controller's window by default; "original" shows the
+            // remote pixels 1:1 and can exceed a smaller local screen.
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
-            keys::OPTION_VIEW_STYLE => self.get_string(key, "original", vec!["adaptive"]),
+            keys::OPTION_VIEW_STYLE => self.get_string(key, "adaptive", vec!["original"]),
             keys::OPTION_KEYBOARD_MODE => {
                 self.get_string(key, "map", vec!["legacy", "translate"])
             }
@@ -3045,6 +3063,7 @@ pub mod keys {
     pub const OPTION_USE_ALL_MY_DISPLAYS_FOR_THE_REMOTE_SESSION: &str =
         "use_all_my_displays_for_the_remote_session";
     pub const OPTION_VIEW_STYLE: &str = "view_style";
+    pub const OPTION_VIEW_STYLE_EXPLICIT: &str = "view-style-explicit";
     pub const OPTION_KEYBOARD_MODE: &str = "keyboard_mode";
     pub const OPTION_SCROLL_STYLE: &str = "scroll_style";
     pub const OPTION_EDGE_SCROLL_EDGE_THICKNESS: &str = "edge-scroll-edge-thickness";
