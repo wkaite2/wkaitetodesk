@@ -7,6 +7,18 @@ on:
         description: 发布标签，留空则使用 v<pubspec 版本>
         required: false
         default: ''
+      server:
+        description: 新服务器地址（如 1.2.3.4:21116），留空使用仓库 res/wkaitedesk-server.toml
+        required: false
+        default: ''
+      key:
+        description: 新服务器公钥，留空保留仓库配置
+        required: false
+        default: ''
+      api:
+        description: 新 API 地址，可留空
+        required: false
+        default: ''
   push:
     tags:
       - 'v*'
@@ -199,6 +211,23 @@ jobs:
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
 
+      - name: 应用服务器配置
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.server != '' }}
+        shell: bash
+        env:
+          SRV: ${{ inputs.server }}
+          KEY: ${{ inputs.key }}
+          API: ${{ inputs.api }}
+        run: |
+          current_server="$(sed -n "s/^server[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_key="$(sed -n "s/^key[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_api="$(sed -n "s/^api[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          srv="${SRV:-$current_server}"
+          key="${KEY:-$current_key}"
+          api="${API:-$current_api}"
+          printf "server = '%s'\nkey = '%s'\napi = '%s'\n" "$srv" "$key" "$api" > res/wkaitedesk-server.toml
+          echo "本平台使用服务器: $srv"
+
       - name: 编译 Rust 核心
         run: cargo build --locked --lib --release --features flutter,linux-pkg-config
 
@@ -294,6 +323,23 @@ jobs:
       - name: 解析 Flutter 依赖
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
+
+      - name: 应用服务器配置
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.server != '' }}
+        shell: bash
+        env:
+          SRV: ${{ inputs.server }}
+          KEY: ${{ inputs.key }}
+          API: ${{ inputs.api }}
+        run: |
+          current_server="$(sed -n "s/^server[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_key="$(sed -n "s/^key[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_api="$(sed -n "s/^api[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          srv="${SRV:-$current_server}"
+          key="${KEY:-$current_key}"
+          api="${API:-$current_api}"
+          printf "server = '%s'\nkey = '%s'\napi = '%s'\n" "$srv" "$key" "$api" > res/wkaitedesk-server.toml
+          echo "本平台使用服务器: $srv"
 
       - name: 编译 Rust 核心
         run: |
@@ -425,6 +471,23 @@ jobs:
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
 
+      - name: 应用服务器配置
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.server != '' }}
+        shell: bash
+        env:
+          SRV: ${{ inputs.server }}
+          KEY: ${{ inputs.key }}
+          API: ${{ inputs.api }}
+        run: |
+          current_server="$(sed -n "s/^server[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_key="$(sed -n "s/^key[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_api="$(sed -n "s/^api[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          srv="${SRV:-$current_server}"
+          key="${KEY:-$current_key}"
+          api="${API:-$current_api}"
+          printf "server = '%s'\nkey = '%s'\napi = '%s'\n" "$srv" "$key" "$api" > res/wkaitedesk-server.toml
+          echo "本平台使用服务器: $srv"
+
       - name: 编译 Rust 核心
         env:
           MACOSX_DEPLOYMENT_TARGET: '10.14'
@@ -534,6 +597,23 @@ jobs:
       - name: 解析 Flutter 依赖
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
+
+      - name: 应用服务器配置
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.server != '' }}
+        shell: bash
+        env:
+          SRV: ${{ inputs.server }}
+          KEY: ${{ inputs.key }}
+          API: ${{ inputs.api }}
+        run: |
+          current_server="$(sed -n "s/^server[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_key="$(sed -n "s/^key[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_api="$(sed -n "s/^api[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          srv="${SRV:-$current_server}"
+          key="${KEY:-$current_key}"
+          api="${API:-$current_api}"
+          printf "server = '%s'\nkey = '%s'\napi = '%s'\n" "$srv" "$key" "$api" > res/wkaitedesk-server.toml
+          echo "本平台使用服务器: $srv"
 
       - name: 编译 Rust 静态库
         run: |
@@ -676,6 +756,23 @@ jobs:
           keyAlias=$alias
           storeFile=upload-keystore.jks
           EOF
+
+      - name: 应用服务器配置
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.server != '' }}
+        shell: bash
+        env:
+          SRV: ${{ inputs.server }}
+          KEY: ${{ inputs.key }}
+          API: ${{ inputs.api }}
+        run: |
+          current_server="$(sed -n "s/^server[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_key="$(sed -n "s/^key[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          current_api="$(sed -n "s/^api[[:space:]]*=[[:space:]]*'\(.*\)'/\1/p" res/wkaitedesk-server.toml | head -n1)"
+          srv="${SRV:-$current_server}"
+          key="${KEY:-$current_key}"
+          api="${API:-$current_api}"
+          printf "server = '%s'\nkey = '%s'\napi = '%s'\n" "$srv" "$key" "$api" > res/wkaitedesk-server.toml
+          echo "本平台使用服务器: $srv"
 
       - name: 编译 Rust JNI 库
         shell: bash
