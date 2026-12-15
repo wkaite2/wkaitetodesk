@@ -538,8 +538,6 @@ jobs:
     needs: bridge
     runs-on: ubuntu-22.04
     timeout-minutes: 300
-    env:
-      VCPKG_FORCE_SYSTEM_BINARIES: '1'
     steps:
       - name: 获取源码
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
