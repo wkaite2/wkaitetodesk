@@ -91,10 +91,11 @@ jobs:
             2>&1 | tee /tmp/codegen.log
           rc=${PIPESTATUS[0]}
           if [[ $rc -ne 0 ]]; then
-            msg="$(tail -n 30 /tmp/codegen.log | tr '\n' ' ' | cut -c1-1500)"
+            msg="$(tail -c 1800 /tmp/codegen.log | tr '\n' ' ')"
             echo "::error title=桥接生成失败::$msg"
             exit $rc
           fi
+          set -e
           mkdir -p flutter/ios/Runner
           cp flutter/macos/Runner/bridge_generated.h flutter/ios/Runner/bridge_generated.h
 
@@ -107,7 +108,7 @@ jobs:
             2>&1 | tee /tmp/build_runner.log
           rc=${PIPESTATUS[0]}
           if [[ $rc -ne 0 ]]; then
-            msg="$(tail -n 30 /tmp/build_runner.log | tr '\n' ' ' | cut -c1-1500)"
+            msg="$(tail -c 1800 /tmp/build_runner.log | tr '\n' ' ')"
             echo "::error title=Freezed 生成失败::$msg"
             exit $rc
           fi
