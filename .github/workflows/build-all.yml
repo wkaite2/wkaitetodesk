@@ -385,8 +385,8 @@ jobs:
             -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
           & $msbuild res\msi\msi.sln /restore /m `
             /p:Configuration=Release /p:Platform=x64
-          $msi = Get-ChildItem "res\msi\Package\bin\x64\Release\*.msi" |
-            Select-Object -First 1
+          $msi = Get-ChildItem "res\msi" -Recurse -Filter *.msi |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if (-not $msi) { throw "未找到 MSI 输出" }
           Copy-Item $msi.FullName "dist\wkaitedesk-$version-windows-x64.msi" -Force
 
@@ -400,7 +400,8 @@ jobs:
 
   build-macos:
     name: macOS arm64
-    needs: bridge
+    # iOS 和 macOS 共用同一个 macOS runner 配额；先跑 iOS，避免 macOS 排队被取消。
+    needs: [bridge, build-ios]
     runs-on: macos-15
     timeout-minutes: 240
     env:
