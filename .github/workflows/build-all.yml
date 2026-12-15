@@ -325,8 +325,10 @@ jobs:
           Copy-Item target\release\rustdesk-portable-packer.exe `
             "dist\wkaitedesk-$version-windows-x64-install.exe" -Force
           # MSI：WiX 4.0.5，先按 wkaitedesk 名称预处理，再构建解决方案。
-          python res/msi/preprocess.py -d $release --app-name wkaitedesk `
+          $releaseAbs = (Resolve-Path $release).Path
+          python res/msi/preprocess.py -d "$releaseAbs" --app-name wkaitedesk `
             --version $version --revision-version 0 --manufacturer wkaite
+          if ($LASTEXITCODE -ne 0) { throw "MSI 预处理失败" }
           if (-not (Get-Command nuget -ErrorAction SilentlyContinue)) {
             choco install nuget.commandline -y --no-progress
             $env:Path = "C:\ProgramData\chocolatey\bin;$env:Path"
