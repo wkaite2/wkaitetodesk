@@ -113,8 +113,8 @@ const CHARS: &[char] = &[
     'm', 'n', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
 ];
 
-// 私有部署不把服务器地址或公钥编译进客户端。
-// 地址和公钥由配置文件（/etc/wkaitedesk/server.toml 或用户配置）提供。
+// 私有部署的默认服务器地址/公钥在构建时从 res/wkaitedesk-server.toml
+// 嵌入二进制；/etc/wkaitedesk/server.toml 或 WKAITEDESK_SERVER_CONFIG 可覆盖。
 pub const RENDEZVOUS_SERVERS: &[&str] = &[];
 pub const RS_PUB_KEY: &str = "";
 
@@ -132,9 +132,21 @@ fn private_server_file_config() -> Option<toml::Value> {
 }
 
 fn private_server_value(name: &str) -> String {
-    private_server_file_config()
+    if let Some(value) = private_server_file_config()
         .and_then(|value| value.get(name).and_then(|v| v.as_str()).map(str::to_owned))
-        .unwrap_or_default()
+    {
+        let value = value.trim().to_owned();
+        if !value.is_empty() {
+            return value;
+        }
+    }
+    let embedded = match name {
+        "server" => option_env!("WKAITE_SERVER").unwrap_or_default(),
+        "key" => option_env!("WKAITE_KEY").unwrap_or_default(),
+        "api" => option_env!("WKAITE_API").unwrap_or_default(),
+        _ => "",
+    };
+    embedded.trim().to_owned()
 }
 
 pub fn private_server_address() -> String {

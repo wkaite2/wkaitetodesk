@@ -168,7 +168,7 @@ jobs:
             libxcb-shape0-dev libxcb-xfixes0-dev libxfixes-dev \
             libxkbcommon-dev libgstreamer1.0-dev \
             libgstreamer-plugins-base1.0-dev libdrm-dev nasm \
-            ninja-build pkg-config yasm zip rpm ruby ruby-dev
+            ninja-build pkg-config yasm zip
           # Ubuntu 22.04 的 libyuv-dev 不提供 libyuv.pc，需补一个构建期描述文件。
           printf '%s\n' \
             'prefix=/usr' \
@@ -212,13 +212,6 @@ jobs:
           version="${{ needs.bridge.outputs.version }}"
           mkdir -p dist
           VERSION="$version" OUT="$PWD/dist" ./scripts/package-deb.sh
-          sudo gem install fpm --no-document
-          fpm -s deb -t rpm -p "dist/wkaitedesk-$version-linux-x86_64.rpm" \
-            "dist/wkaitedesk-$version-linux-x86_64.deb"
-          VERSION="$version" OUT="$PWD/dist" ./scripts/package-appimage.sh
-          tar -C flutter/build/linux/x64/release -czf \
-            "dist/wkaitedesk-$version-linux-x86_64.tar.gz" bundle
-          (cd dist && sha256sum * > SHA256SUMS.linux)
 
       - name: 上传构建产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -331,9 +324,6 @@ jobs:
           python libs/portable/generate.py -f $release -o libs/portable -e "$release\wkaitedesk.exe"
           Copy-Item target\release\rustdesk-portable-packer.exe `
             "dist\wkaitedesk-$version-windows-x64-install.exe" -Force
-          Compress-Archive -Path "$release\*" `
-            -DestinationPath "dist\wkaitedesk-$version-windows-x64.zip" -Force
-
           # MSI：WiX 4.0.5，先按 wkaitedesk 名称预处理，再构建解决方案。
           python res/msi/preprocess.py -d $release --app-name wkaitedesk `
             --version $version --revision-version 0 --manufacturer wkaite
@@ -458,13 +448,8 @@ jobs:
           codesign --force --sign - "$app/Contents/MacOS/service"
           codesign --force --deep --sign - "$app"
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent "$app" \
-            "dist/wkaitedesk-$version-macos-arm64.zip"
           hdiutil create -volname "wkaitedesk" -srcfolder "$app" -ov -format UDZO \
             "dist/wkaitedesk-$version-macos-arm64.dmg"
-          pkgbuild --component "$app" --install-location /Applications \
-            --identifier cn.wkaite.wkaitedesk --version "$version" \
-            "dist/wkaitedesk-$version-macos-arm64.pkg"
 
       - name: 上传构建产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -732,16 +717,6 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
-      - name: 编译 Android APK
-        working-directory: flutter
-        timeout-minutes: 45
-        env:
-          GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g'
-        run: |
-          timeout 2400 flutter build apk --release --split-per-abi \
-            --target-platform android-arm64,android-arm \
-            --no-tree-shake-icons
-
       - name: 编译 Android 通用 APK
         working-directory: flutter
         timeout-minutes: 45
@@ -752,29 +727,13 @@ jobs:
             --target-platform android-arm64,android-arm \
             --no-tree-shake-icons
 
-      - name: 编译 Android AAB
-        working-directory: flutter
-        timeout-minutes: 45
-        env:
-          GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g'
-        run: |
-          timeout 2400 flutter build appbundle --release \
-            --target-platform android-arm64,android-arm \
-            --no-tree-shake-icons
-
       - name: 打包
         shell: bash
         run: |
           version="${{ needs.bridge.outputs.version }}"
           mkdir -p dist
-          cp flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
-            "dist/wkaitedesk-$version-android-arm64-v8a.apk"
-          cp flutter/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
-            "dist/wkaitedesk-$version-android-armeabi-v7a.apk"
           cp flutter/build/app/outputs/flutter-apk/app-release.apk \
             "dist/wkaitedesk-$version-android-universal.apk"
-          cp flutter/build/app/outputs/bundle/release/app-release.aab \
-            "dist/wkaitedesk-$version-android.aab"
 
       - name: 上传构建产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -833,14 +792,10 @@ jobs:
             echo "| 平台 | 推荐下载 | 说明 |"
             echo "| --- | --- | --- |"
             echo "| Windows | wkaitedesk-$version-windows-x64.msi | 推荐，标准安装 |"
-            echo "| Windows 免安装 | wkaitedesk-$version-windows-x64-install.exe | 便携安装器 |"
-            echo "| Debian/Ubuntu | wkaitedesk-$version-linux-x86_64.deb | 推荐 |"
-            echo "| Fedora/RHEL | wkaitedesk-$version-linux-x86_64.rpm | 推荐 |"
-            echo "| 任意 Linux | wkaitedesk-$version-linux-x86_64.AppImage | 单文件，依赖系统 GTK |"
+            echo "| Windows 便携 | wkaitedesk-$version-windows-x64-install.exe | 免安装/便携 |"
+            echo "| Linux | wkaitedesk-$version-linux-x86_64.deb | 推荐，Debian/Ubuntu |"
             echo "| macOS | wkaitedesk-$version-macos-arm64.dmg | 推荐 |"
-            echo "| macOS 部署 | wkaitedesk-$version-macos-arm64.pkg | 静默/批量安装 |"
             echo "| Android | wkaitedesk-$version-android-universal.apk | 推荐，兼容 arm64/armv7 |"
-            echo "| Android 商店 | wkaitedesk-$version-android.aab | 上架用 |"
             echo "| iOS | wkaitedesk-$version-ios-unsigned.ipa | 需自行签名 |"
             echo
             echo "| 构建 | 结果 |"
@@ -873,4 +828,14 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "$title" --notes-file release-notes.md --target "$GITHUB_SHA"
           fi
+          # 只保留本次推荐产物，删除历史遗留的 zip/tar/rpm/AppImage/pkg/AAB 等。
+          keep="$(cd dist && ls -1)"
+          while IFS= read -r name; do
+            [[ -z "$name" ]] && continue
+            if ! grep -qxF "$name" <<<"$keep"; then
+              gh release delete-asset "$TAG" "$name" \
+                --repo "$GITHUB_REPOSITORY" -y || true
+            fi
+          done < <(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name')
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" dist/* --clobber

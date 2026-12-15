@@ -97,29 +97,20 @@ ANDROID_KEY_ALIAS
 ANDROID_KEY_PASSWORD
 ```
 
-当前产物命名：
+当前发布只包含各平台推荐/易用的安装包：
 
 ```text
 wkaitedesk-<版本>-windows-x64.msi              # Windows 推荐
-wkaitedesk-<版本>-windows-x64-install.exe     # Windows 便携安装器
-wkaitedesk-<版本>-windows-x64.zip             # Windows 绿色版
-wkaitedesk-<版本>-linux-x86_64.deb            # Debian/Ubuntu 推荐
-wkaitedesk-<版本>-linux-x86_64.rpm            # Fedora/RHEL 推荐
-wkaitedesk-<版本>-linux-x86_64.AppImage       # 任意 Linux 单文件
-wkaitedesk-<版本>-linux-x86_64.tar.gz         # Linux 便携
+wkaitedesk-<版本>-windows-x64-install.exe     # Windows 免安装/便携
+wkaitedesk-<版本>-linux-x86_64.deb            # Linux 推荐（Debian/Ubuntu）
 wkaitedesk-<版本>-macos-arm64.dmg             # macOS 推荐
-wkaitedesk-<版本>-macos-arm64.pkg             # macOS 部署
-wkaitedesk-<版本>-macos-arm64.zip             # macOS 便携
-wkaitedesk-<版本>-android-universal.apk       # Android 推荐
-wkaitedesk-<版本>-android-arm64-v8a.apk
-wkaitedesk-<版本>-android-armeabi-v7a.apk
-wkaitedesk-<版本>-android.aab                 # Android 商店
-wkaitedesk-<版本>-ios-unsigned.ipa            # 需自行签名
+wkaitedesk-<版本>-android-universal.apk       # Android 推荐（兼容 arm64/armv7）
+wkaitedesk-<版本>-ios-unsigned.ipa            # iOS（需自行签名）
 ```
 
-deb 包按主机安装版布局生成：`/usr/bin/wkaitedesk` 启动壳、`/usr/lib/wkaitedesk` 随包动态库、`/usr/share/wkaitedesk` Flutter 包、desktop/icon/systemd 服务和 `/etc/wkaitedesk/server.toml` 配置。发布包中的 `server.toml` 使用占位模板，不包含任何私有服务器密钥；首次安装后填写即可。Windows MSI 使用 WiX 构建，安装目录、服务、开始菜单和卸载入口均为 wkaitedesk。
+deb 包按主机安装版布局生成：`/usr/bin/wkaitedesk` 启动壳、`/usr/lib/wkaitedesk` 随包动态库、`/usr/share/wkaitedesk` Flutter 包、desktop/icon/systemd 服务和 `/etc/wkaitedesk/server.toml` 配置。私有服务器地址/公钥已作为默认值编入客户端，也可用 `/etc/wkaitedesk/server.toml` 或 `WKAITEDESK_SERVER_CONFIG` 覆盖。Windows MSI 使用 WiX 构建，安装目录、服务、开始菜单和卸载入口均为 wkaitedesk。
 
-iOS 包未签名，必须自行签名后才能安装。Windows 的可执行文件和安装器、macOS 的 `wkaitedesk.app`、Android/iOS 的显示名称和图标均已统一为 wkaitedesk。AppImage 依赖系统 GTK/GStreamer；目标系统缺少这些库时请优先使用 deb/rpm。
+iOS 包未签名，必须自行签名后才能安装。Windows 的可执行文件和安装器、macOS 的 `wkaitedesk.app`、Android/iOS 的显示名称和图标均已统一为 wkaitedesk。
 
 ## 输入链路验证
 

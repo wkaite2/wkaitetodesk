@@ -33,8 +33,8 @@ install -m 0644 "$ROOT/res/wkaitedesk-link.desktop" "$PKG/usr/share/applications
 install -m 0644 "$ROOT/res/branding/wkaitedesk-256.png" "$PKG/usr/share/icons/hicolor/256x256/apps/wkaitedesk.png"
 install -m 0644 "$ROOT/res/branding/wkaitedesk.svg" "$PKG/usr/share/icons/hicolor/scalable/apps/wkaitedesk.svg"
 install -m 0644 "$ROOT/res/wkaitedesk.service" "$PKG/usr/share/wkaitedesk/files/systemd/wkaitedesk.service"
-# 发布包不写入真实服务器密钥；首次安装后由用户填写 /etc/wkaitedesk/server.toml。
-install -m 0644 "$ROOT/部署配置.example.toml" "$PKG/usr/share/wkaitedesk/files/server.toml"
+# 与主机安装版一致：内置私有服务器配置；服务器公钥可随客户端分发。
+install -m 0644 "$ROOT/res/wkaitedesk-server.toml" "$PKG/usr/share/wkaitedesk/files/server.toml"
 
 for s in preinst postinst prerm postrm; do
   install -m 0755 "$ROOT/res/DEBIAN/$s" "$PKG/DEBIAN/$s"
