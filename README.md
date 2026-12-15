@@ -100,14 +100,19 @@ ANDROID_KEY_PASSWORD
 当前产物命名：
 
 ```text
+wkaitedesk-<版本>-linux-x86_64.deb           # 与主机安装版相同布局
 wkaitedesk-<版本>-linux-x86_64.tar.gz
+wkaitedesk-<版本>-windows-x64-install.exe    # 便携安装器
 wkaitedesk-<版本>-windows-x64.zip
+wkaitedesk-<版本>-macos-arm64.dmg
 wkaitedesk-<版本>-macos-arm64.zip
 wkaitedesk-<版本>-android-arm64-v8a.apk
 wkaitedesk-<版本>-android-armeabi-v7a.apk
 wkaitedesk-<版本>-android.aab
 wkaitedesk-<版本>-ios-unsigned.ipa
 ```
+
+deb 包按主机安装版布局生成：`/usr/bin/wkaitedesk` 启动壳、`/usr/lib/wkaitedesk` 随包动态库、`/usr/share/wkaitedesk` Flutter 包、desktop/icon/systemd 服务和 `/etc/wkaitedesk/server.toml` 配置。发布包中的 `server.toml` 使用占位模板，不包含任何私有服务器密钥；首次安装后填写即可。
 
 iOS 包未签名，必须自行签名后才能安装。Windows 包内可执行文件仍为 `rustdesk.exe`，macOS 包内应用仍为 `RustDesk.app`，这是原生工程当前的命名。
 

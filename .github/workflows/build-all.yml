@@ -186,6 +186,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt
 
       - name: 安装 Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -208,10 +209,12 @@ jobs:
       - name: 打包
         shell: bash
         run: |
+          version="${{ needs.bridge.outputs.version }}"
           mkdir -p dist
+          VERSION="$version" OUT="$PWD/dist" ./scripts/package-deb.sh
           tar -C flutter/build/linux/x64/release -czf \
-            "dist/wkaitedesk-${{ needs.bridge.outputs.version }}-linux-x86_64.tar.gz" bundle
-          (cd dist && sha256sum *.tar.gz > "$(ls *.tar.gz).sha256")
+            "dist/wkaitedesk-$version-linux-x86_64.tar.gz" bundle
+          (cd dist && sha256sum * > SHA256SUMS.linux)
 
       - name: 上传构建产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -278,6 +281,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt
 
       - name: 安装 unzip
         shell: pwsh
@@ -318,6 +322,11 @@ jobs:
             }
           }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
+          # 生成与原版 install.exe 相同的便携安装器。
+          python -m pip install -r libs/portable/requirements.txt
+          python libs/portable/generate.py -f $release -o libs/portable -e "$release\wkaitedesk.exe"
+          Copy-Item target\release\rustdesk-portable-packer.exe `
+            "dist\wkaitedesk-$version-windows-x64-install.exe" -Force
           Compress-Archive -Path "$release\*" `
             -DestinationPath "dist\wkaitedesk-$version-windows-x64.zip" -Force
 
@@ -389,6 +398,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt
 
       - name: 安装 Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
@@ -418,7 +428,8 @@ jobs:
       - name: 打包
         shell: bash
         run: |
-          app="flutter/build/macos/Build/Products/Release/RustDesk.app"
+          version="${{ needs.bridge.outputs.version }}"
+          app="flutter/build/macos/Build/Products/Release/wkaitedesk.app"
           [[ -d "$app" ]] || { echo "未找到 $app" >&2; exit 1; }
           cp -rf target/release/service "$app/Contents/MacOS/"
           # 加入 service 会破坏 Xcode 之前的临时签名，重新做 ad-hoc 签名。
@@ -426,7 +437,9 @@ jobs:
           codesign --force --deep --sign - "$app"
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent "$app" \
-            "dist/wkaitedesk-${{ needs.bridge.outputs.version }}-macos-arm64.zip"
+            "dist/wkaitedesk-$version-macos-arm64.zip"
+          hdiutil create -volname "wkaitedesk" -srcfolder "$app" -ov -format UDZO \
+            "dist/wkaitedesk-$version-macos-arm64.dmg"
 
       - name: 上传构建产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -496,6 +509,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt
           targets: aarch64-apple-ios
 
       - name: 安装 Flutter
@@ -603,6 +617,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
         with:
           toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt
           targets: aarch64-linux-android, armv7-linux-androideabi
 
       - name: 安装 cargo-ndk
