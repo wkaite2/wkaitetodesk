@@ -1,0 +1,731 @@
+name: 多平台构建与发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 发布标签，留空则使用 v<pubspec 版本>
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wkaitedesk-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.24.5'
+  RUST_VERSION: '1.75'
+  CARGO_NDK_VERSION: '3.5.4'
+  ANDROID_NDK_VERSION: '27.0.12077973'
+  VCPKG_COMMIT: '9e593bb18ea69cc5095e012465dcd675a822ed0d'
+
+jobs:
+  bridge:
+    name: 生成桥接
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 解析版本与标签
+        id: meta
+        shell: bash
+        run: |
+          version="$(sed -n 's/^version:[[:space:]]*//p' flutter/pubspec.yaml | head -n1 | cut -d+ -f1)"
+          if [[ -z "$version" ]]; then
+            echo "无法从 flutter/pubspec.yaml 读取版本号" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="${{ inputs.tag_name }}"
+          fi
+          if [[ -z "$tag" ]]; then
+            tag="v$version"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "版本: $version，标签: $tag"
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: 安装桥接生成工具
+        run: |
+          cargo install cargo-expand --version 1.0.95 --locked
+          cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --locked
+
+      - name: 解析 Flutter 依赖
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: 生成桥接
+        shell: bash
+        run: |
+          flutter_rust_bridge_codegen \
+            --rust-input ./src/flutter_ffi.rs \
+            --dart-output ./flutter/lib/generated_bridge.dart \
+            --c-output ./flutter/macos/Runner/bridge_generated.h
+          mkdir -p flutter/ios/Runner
+          cp flutter/macos/Runner/bridge_generated.h flutter/ios/Runner/bridge_generated.h
+
+      - name: 生成 Freezed 代码
+        working-directory: flutter
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: 校验桥接产物
+        shell: bash
+        run: |
+          for f in \
+            src/bridge_generated.rs \
+            src/bridge_generated.io.rs \
+            flutter/lib/generated_bridge.dart \
+            flutter/lib/generated_bridge.freezed.dart \
+            flutter/macos/Runner/bridge_generated.h \
+            flutter/ios/Runner/bridge_generated.h; do
+            [[ -s "$f" ]] || { echo "桥接产物缺失或为空: $f" >&2; exit 1; }
+          done
+
+      - name: 上传桥接产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bridge-generated
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            src/bridge_generated.rs
+            src/bridge_generated.io.rs
+            flutter/lib/generated_bridge.dart
+            flutter/lib/generated_bridge.freezed.dart
+            flutter/macos/Runner/bridge_generated.h
+            flutter/ios/Runner/bridge_generated.h
+
+  build-linux:
+    name: Linux x86_64
+    needs: bridge
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 应用桥接产物
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e
+        with:
+          name: bridge-generated
+          path: .
+
+      - name: 安装基础依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang cmake curl git libasound2-dev \
+            libgtk-3-dev libpulse-dev libssl-dev libvpx-dev libyuv-dev \
+            libaom-dev libopus-dev libxdo-dev libxcb-randr0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libxfixes-dev \
+            libxkbcommon-dev libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev libdrm-dev nasm \
+            ninja-build pkg-config yasm zip
+          # Ubuntu 22.04 的 libyuv-dev 不提供 libyuv.pc，需补一个构建期描述文件。
+          printf '%s\n' \
+            'prefix=/usr' \
+            'exec_prefix=${prefix}' \
+            'libdir=${prefix}/lib/x86_64-linux-gnu' \
+            'includedir=${prefix}/include/libyuv' \
+            'Name: libyuv' \
+            'Description: YUV conversion and scaling library' \
+            'Version: 0.0' \
+            'Libs: -L${libdir} -lyuv' \
+            'Cflags: -I${includedir}' \
+            | sudo tee /usr/lib/x86_64-linux-gnu/pkgconfig/libyuv.pc >/dev/null
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: 解析 Flutter 依赖
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: 编译 Rust 核心
+        run: cargo build --locked --lib --release --features flutter,linux-pkg-config
+
+      - name: 编译 Flutter Linux
+        working-directory: flutter
+        run: flutter build linux --release
+
+      - name: 打包
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -C flutter/build/linux/x64/release -czf \
+            "dist/wkaitedesk-${{ needs.bridge.outputs.version }}-linux-x86_64.tar.gz" bundle
+          (cd dist && sha256sum *.tar.gz > "$(ls *.tar.gz).sha256")
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wkaitedesk-linux-x86_64
+          retention-days: 3
+          if-no-files-found: error
+          path: dist/*
+
+  build-windows:
+    name: Windows x64
+    needs: bridge
+    runs-on: windows-2022
+    timeout-minutes: 300
+    env:
+      VCPKG_DEFAULT_TRIPLET: x64-windows-static
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 应用桥接产物
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e
+        with:
+          name: bridge-generated
+          path: .
+
+      - name: 恢复 vcpkg 二进制缓存
+        id: vcpkg-cache
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: windows-x64
+
+      - name: 安装 vcpkg
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP\vcpkg"
+          if (-not (Test-Path "$root\vcpkg.exe")) {
+            git init "$root"
+            git -C "$root" remote add origin https://github.com/microsoft/vcpkg
+            git -C "$root" fetch --depth 1 origin "$env:VCPKG_COMMIT"
+            git -C "$root" checkout --detach FETCH_HEAD
+            & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          }
+          "VCPKG_ROOT=$root" >> "$env:GITHUB_ENV"
+
+      - name: 安装 vcpkg 依赖
+        shell: pwsh
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
+        run: |
+          & "$env:VCPKG_ROOT\vcpkg.exe" install `
+            --triplet x64-windows-static `
+            --overlay-ports="$PWD\res\vcpkg" `
+            --overlay-triplets="$PWD\res\vcpkg-triplets" `
+            --x-install-root="$env:VCPKG_ROOT\installed"
+
+      - name: 保存 vcpkg 二进制缓存
+        if: always()
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: windows-x64
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: 解析 Flutter 依赖
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: 编译 Rust 核心
+        run: |
+          cargo build --locked --lib --release --features flutter,hwcodec
+          cargo build --locked --release -p dylib_virtual_display
+
+      - name: 编译 Flutter Windows
+        working-directory: flutter
+        run: flutter build windows --release
+
+      - name: 打包
+        shell: pwsh
+        run: |
+          $version = "${{ needs.bridge.outputs.version }}"
+          $release = "flutter\build\windows\x64\runner\Release"
+          foreach ($dll in @(
+            "target\release\dylib_virtual_display.dll",
+            "target\release\deps\dylib_virtual_display.dll"
+          )) {
+            if (Test-Path $dll) {
+              Copy-Item $dll "$release\dylib_virtual_display.dll" -Force
+              break
+            }
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "$release\*" `
+            -DestinationPath "dist\wkaitedesk-$version-windows-x64.zip" -Force
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wkaitedesk-windows-x64
+          retention-days: 3
+          if-no-files-found: error
+          path: dist/*
+
+  build-macos:
+    name: macOS arm64
+    needs: bridge
+    runs-on: macos-14
+    timeout-minutes: 240
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 应用桥接产物
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e
+        with:
+          name: bridge-generated
+          path: .
+
+      - name: 恢复 vcpkg 二进制缓存
+        id: vcpkg-cache
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: macos-arm64
+
+      - name: 安装 vcpkg
+        shell: bash
+        run: |
+          root="$RUNNER_TEMP/vcpkg"
+          if [[ ! -x "$root/vcpkg" ]]; then
+            git init "$root"
+            git -C "$root" remote add origin https://github.com/microsoft/vcpkg
+            git -C "$root" fetch --depth 1 origin "$VCPKG_COMMIT"
+            git -C "$root" checkout --detach FETCH_HEAD
+            "$root/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: 安装 vcpkg 依赖
+        shell: bash
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
+        run: |
+          "$VCPKG_ROOT/vcpkg" install \
+            --triplet arm64-osx \
+            --overlay-ports="$PWD/res/vcpkg" \
+            --overlay-triplets="$PWD/res/vcpkg-triplets" \
+            --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: 保存 vcpkg 二进制缓存
+        if: always()
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: macos-arm64
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: 解析 Flutter 依赖
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: 编译 Rust 核心
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '10.14'
+        run: |
+          cargo build --locked --release --features flutter,hwcodec
+          cp target/release/liblibrustdesk.dylib target/release/librustdesk.dylib
+
+      - name: 编译 Flutter macOS
+        working-directory: flutter
+        env:
+          FLUTTER_XCODE_ARCHS: arm64
+          FLUTTER_XCODE_ONLY_ACTIVE_ARCH: 'YES'
+        run: flutter build macos --release
+
+      - name: 打包
+        shell: bash
+        run: |
+          app="flutter/build/macos/Build/Products/Release/RustDesk.app"
+          [[ -d "$app" ]] || { echo "未找到 $app" >&2; exit 1; }
+          cp -rf target/release/service "$app/Contents/MacOS/"
+          # 加入 service 会破坏 Xcode 之前的临时签名，重新做 ad-hoc 签名。
+          codesign --force --sign - "$app/Contents/MacOS/service"
+          codesign --force --deep --sign - "$app"
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$app" \
+            "dist/wkaitedesk-${{ needs.bridge.outputs.version }}-macos-arm64.zip"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wkaitedesk-macos-arm64
+          retention-days: 3
+          if-no-files-found: error
+          path: dist/*
+
+  build-ios:
+    name: iOS 未签名
+    needs: bridge
+    runs-on: macos-14
+    timeout-minutes: 240
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 应用桥接产物
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e
+        with:
+          name: bridge-generated
+          path: .
+
+      - name: 恢复 vcpkg 二进制缓存
+        id: vcpkg-cache
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: ios-arm64
+
+      - name: 安装 vcpkg
+        shell: bash
+        run: |
+          root="$RUNNER_TEMP/vcpkg"
+          if [[ ! -x "$root/vcpkg" ]]; then
+            git init "$root"
+            git -C "$root" remote add origin https://github.com/microsoft/vcpkg
+            git -C "$root" fetch --depth 1 origin "$VCPKG_COMMIT"
+            git -C "$root" checkout --detach FETCH_HEAD
+            "$root/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: 安装 vcpkg 依赖
+        shell: bash
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
+        run: |
+          "$VCPKG_ROOT/vcpkg" install \
+            --triplet arm64-ios \
+            --overlay-ports="$PWD/res/vcpkg" \
+            --overlay-triplets="$PWD/res/vcpkg-triplets" \
+            --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: 保存 vcpkg 二进制缓存
+        if: always()
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: ios-arm64
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-ios
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: 解析 Flutter 依赖
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: 编译 Rust 静态库
+        run: |
+          cargo build --locked --lib --release --features flutter,hwcodec \
+            --target aarch64-apple-ios
+          test -s target/aarch64-apple-ios/release/liblibrustdesk.a
+
+      - name: 编译未签名 iOS 包
+        working-directory: flutter
+        run: flutter build ios --release --no-codesign
+
+      - name: 打包
+        shell: bash
+        run: |
+          app="$(find flutter/build/ios -type d -name Runner.app -path '*iphoneos*' | head -n1)"
+          [[ -n "$app" ]] || { echo "未找到 iOS Runner.app" >&2; exit 1; }
+          mkdir -p dist/Payload
+          cp -R "$app" dist/Payload/
+          (cd dist && zip -qry \
+            "wkaitedesk-${{ needs.bridge.outputs.version }}-ios-unsigned.ipa" Payload)
+          rm -rf dist/Payload
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wkaitedesk-ios-unsigned
+          retention-days: 3
+          if-no-files-found: error
+          path: dist/*
+
+  build-android:
+    name: Android arm64/armv7
+    needs: bridge
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    env:
+      VCPKG_FORCE_SYSTEM_BINARIES: '1'
+    steps:
+      - name: 获取源码
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: 应用桥接产物
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e
+        with:
+          name: bridge-generated
+          path: .
+
+      - name: 安装 Java 17 与 Android SDK/NDK
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jdk-headless
+          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+          export PATH="$JAVA_HOME/bin:$PATH"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [[ -x "$sdkmanager" ]] || sdkmanager="$(command -v sdkmanager)"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;${{ env.ANDROID_NDK_VERSION }}"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${{ env.ANDROID_NDK_VERSION }}" >> "$GITHUB_ENV"
+
+      - name: 恢复 vcpkg 二进制缓存
+        id: vcpkg-cache
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: android
+
+      - name: 安装 vcpkg
+        shell: bash
+        run: |
+          root="$RUNNER_TEMP/vcpkg"
+          if [[ ! -x "$root/vcpkg" ]]; then
+            git init "$root"
+            git -C "$root" remote add origin https://github.com/microsoft/vcpkg
+            git -C "$root" fetch --depth 1 origin "$VCPKG_COMMIT"
+            git -C "$root" checkout --detach FETCH_HEAD
+            "$root/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          echo "VCPKG_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: 安装 Android vcpkg 依赖
+        shell: bash
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources }}
+        run: |
+          for triplet in arm64-android arm-neon-android; do
+            "$VCPKG_ROOT/vcpkg" install \
+              --triplet "$triplet" \
+              --overlay-ports="$PWD/res/vcpkg" \
+              --overlay-triplets="$PWD/res/vcpkg-triplets" \
+              --x-install-root="$VCPKG_ROOT/installed"
+          done
+          # scrap 的 arm 目标查找 installed/arm-android。
+          ln -sfn "$VCPKG_ROOT/installed/arm-neon-android" "$VCPKG_ROOT/installed/arm-android"
+
+      - name: 保存 vcpkg 二进制缓存
+        if: always()
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: android
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android, armv7-linux-androideabi
+
+      - name: 安装 cargo-ndk
+        run: cargo install cargo-ndk --version "${{ env.CARGO_NDK_VERSION }}" --locked
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: 解析 Flutter 依赖
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: 配置 Android 签名
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          keystore="flutter/android/app/upload-keystore.jks"
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
+            store_password="$ANDROID_KEYSTORE_PASSWORD"
+            key_password="$ANDROID_KEY_PASSWORD"
+            alias="$ANDROID_KEY_ALIAS"
+          else
+            # 未配置仓库密钥时生成一次性密钥，保证 APK 可安装，但不同次构建之间不能覆盖升级。
+            store_password="wkaitedesk-ci"
+            key_password="$store_password"
+            alias="wkaitedesk"
+            keytool -genkeypair -v -keystore "$keystore" -alias "$alias" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$store_password" -keypass "$key_password" \
+              -dname "CN=wkaitedesk CI, OU=CI, O=wkaitedesk, L=CI, C=CN"
+          fi
+          cat > flutter/android/key.properties <<EOF
+          storePassword=$store_password
+          keyPassword=$key_password
+          keyAlias=$alias
+          storeFile=upload-keystore.jks
+          EOF
+
+      - name: 编译 Rust JNI 库
+        shell: bash
+        run: |
+          cargo ndk --platform 22 -t arm64-v8a -t armeabi-v7a \
+            -o flutter/android/app/src/main/jniLibs \
+            build --locked --release --features flutter,hwcodec
+          test -s flutter/android/app/src/main/jniLibs/arm64-v8a/liblibrustdesk.so
+          test -s flutter/android/app/src/main/jniLibs/armeabi-v7a/liblibrustdesk.so
+
+      - name: 编译 Android APK/AAB
+        working-directory: flutter
+        run: |
+          flutter build apk --release --split-per-abi \
+            --target-platform android-arm64,android-arm
+          flutter build appbundle --release \
+            --target-platform android-arm64,android-arm
+
+      - name: 打包
+        shell: bash
+        run: |
+          version="${{ needs.bridge.outputs.version }}"
+          mkdir -p dist
+          cp flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+            "dist/wkaitedesk-$version-android-arm64-v8a.apk"
+          cp flutter/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+            "dist/wkaitedesk-$version-android-armeabi-v7a.apk"
+          cp flutter/build/app/outputs/bundle/release/app-release.aab \
+            "dist/wkaitedesk-$version-android.aab"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wkaitedesk-android
+          retention-days: 3
+          if-no-files-found: error
+          path: dist/*
+
+  release:
+    name: 统一发布
+    needs:
+      - bridge
+      - build-linux
+      - build-windows
+      - build-macos
+      - build-ios
+      - build-android
+    if: always() && needs.bridge.result == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: 汇总成功产物
+        continue-on-error: true
+        uses: actions/download-artifact@65a9edc5881444af0b9093a5e628f2fe47ea3b2e
+        with:
+          pattern: wkaitedesk-*
+          path: dist
+          merge-multiple: true
+
+      - name: 校验产物
+        id: check
+        shell: bash
+        run: |
+          mkdir -p dist
+          count="$(find dist -maxdepth 1 -type f | wc -l | tr -d ' ')"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [[ "$count" -eq 0 ]]; then
+            echo "没有构建成功的产物，跳过发布。"
+            exit 1
+          fi
+          find dist -maxdepth 1 -type f -printf '%f\n' | sort
+
+      - name: 生成校验和与发布说明
+        shell: bash
+        run: |
+          cd dist
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\n' \
+            | sort | xargs -r sha256sum > SHA256SUMS
+          {
+            echo "本次发布只包含构建成功的平台产物。"
+            echo
+            echo "| 构建 | 结果 |"
+            echo "| --- | --- |"
+            echo "| Linux x86_64 | ${{ needs.build-linux.result }} |"
+            echo "| Windows x64 | ${{ needs.build-windows.result }} |"
+            echo "| macOS arm64 | ${{ needs.build-macos.result }} |"
+            echo "| iOS 未签名 | ${{ needs.build-ios.result }} |"
+            echo "| Android | ${{ needs.build-android.result }} |"
+            echo
+            echo "- iOS 的 .ipa 未签名，需自行签名后才能安装。"
+            echo "- 未配置 Android 签名密钥时，APK 由本次构建的临时密钥签名，不能覆盖升级。"
+          } > ../release-notes.md
+          echo "产物:"
+          cat SHA256SUMS
+
+      - name: 发布到 GitHub Releases
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        with:
+          tag_name: ${{ needs.bridge.outputs.tag }}
+          name: wkaitedesk ${{ needs.bridge.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          body_path: release-notes.md
+          files: dist/*
+          fail_on_unmatched_files: false

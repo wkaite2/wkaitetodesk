@@ -73,6 +73,44 @@ flutter/build/linux/x64/release/bundle/
 ./flutter/build/linux/x64/release/bundle/wkaitedesk
 ```
 
+## 多平台构建与发布
+
+`.github/workflows/build-all.yml` 是自定义的多平台流水线，不依赖上游发布流程：
+
+1. `bridge`：在 Linux 上安装固定版本的 `flutter_rust_bridge_codegen 1.80.1`，生成 Rust/Dart/C 桥接文件和 Freezed 代码，同时提供给 macOS 和 iOS；这些生成物作为后续任务的唯一来源。
+2. 并行构建：`build-linux`、`build-windows`、`build-macos`、`build-android`，以及 `build-ios`（在 macOS runner 上生成未签名 `.ipa`）。
+3. `release`：即使部分平台失败也会运行，但只下载并发布构建成功的产物；全部失败时不创建 Release。
+
+Windows/macOS/iOS/Android 启用 `hwcodec`，会按 `vcpkg.json` 从固定 vcpkg 提交编译静态依赖（含 ffmpeg），首次运行较慢，之后复用 vcpkg 二进制缓存。Linux 使用系统 `pkg-config` 依赖。
+
+触发方式：
+
+- 推送 `v*` 标签：自动构建并把产物附加到同名 Release。
+- 手动 `workflow_dispatch`：可填写 `tag_name`，留空则使用 `v<pubspec 版本>`。
+
+Android 签名可选配置以下仓库 Secrets；未配置时会生成一次性密钥，APK 可以安装，但不同次构建之间不能覆盖升级：
+
+```text
+ANDROID_KEYSTORE_BASE64
+ANDROID_KEYSTORE_PASSWORD
+ANDROID_KEY_ALIAS
+ANDROID_KEY_PASSWORD
+```
+
+当前产物命名：
+
+```text
+wkaitedesk-<版本>-linux-x86_64.tar.gz
+wkaitedesk-<版本>-windows-x64.zip
+wkaitedesk-<版本>-macos-arm64.zip
+wkaitedesk-<版本>-android-arm64-v8a.apk
+wkaitedesk-<版本>-android-armeabi-v7a.apk
+wkaitedesk-<版本>-android.aab
+wkaitedesk-<版本>-ios-unsigned.ipa
+```
+
+iOS 包未签名，必须自行签名后才能安装。Windows 包内可执行文件仍为 `rustdesk.exe`，macOS 包内应用仍为 `RustDesk.app`，这是原生工程当前的命名。
+
 ## 输入链路验证
 
 在被控端执行：
