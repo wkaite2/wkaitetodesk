@@ -278,6 +278,10 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
 
+      - name: 安装 unzip
+        shell: pwsh
+        run: choco install unzip -y --no-progress
+
       - name: 安装 Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
@@ -692,6 +696,8 @@ jobs:
 
   release:
     name: 统一发布
+    permissions:
+      contents: write
     needs:
       - bridge
       - build-linux
@@ -756,3 +762,4 @@ jobs:
           body_path: release-notes.md
           files: dist/*
           fail_on_unmatched_files: false
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
