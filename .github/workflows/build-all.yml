@@ -682,13 +682,35 @@ jobs:
         with:
           name: android
 
-      - name: 编译 Android APK/AAB
+      - name: 缓存 Gradle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('flutter/android/**/*.gradle*', 'flutter/android/gradle/wrapper/gradle-wrapper.properties', 'flutter/pubspec.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: 编译 Android APK
         working-directory: flutter
+        timeout-minutes: 45
+        env:
+          GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g'
         run: |
-          flutter build apk --release --split-per-abi \
-            --target-platform android-arm64,android-arm
-          flutter build appbundle --release \
-            --target-platform android-arm64,android-arm
+          timeout 2400 flutter build apk --release --split-per-abi \
+            --target-platform android-arm64,android-arm \
+            --no-tree-shake-icons
+
+      - name: 编译 Android AAB
+        working-directory: flutter
+        timeout-minutes: 45
+        env:
+          GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g'
+        run: |
+          timeout 2400 flutter build appbundle --release \
+            --target-platform android-arm64,android-arm \
+            --no-tree-shake-icons
 
       - name: 打包
         shell: bash
