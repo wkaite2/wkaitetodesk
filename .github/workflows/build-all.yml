@@ -168,7 +168,7 @@ jobs:
             libxcb-shape0-dev libxcb-xfixes0-dev libxfixes-dev \
             libxkbcommon-dev libgstreamer1.0-dev \
             libgstreamer-plugins-base1.0-dev libdrm-dev nasm \
-            ninja-build pkg-config yasm zip
+            ninja-build pkg-config yasm zip rpm ruby ruby-dev
           # Ubuntu 22.04 的 libyuv-dev 不提供 libyuv.pc，需补一个构建期描述文件。
           printf '%s\n' \
             'prefix=/usr' \
@@ -212,6 +212,10 @@ jobs:
           version="${{ needs.bridge.outputs.version }}"
           mkdir -p dist
           VERSION="$version" OUT="$PWD/dist" ./scripts/package-deb.sh
+          sudo gem install fpm --no-document
+          fpm -s deb -t rpm -p "dist/wkaitedesk-$version-linux-x86_64.rpm" \
+            "dist/wkaitedesk-$version-linux-x86_64.deb"
+          VERSION="$version" OUT="$PWD/dist" ./scripts/package-appimage.sh
           tar -C flutter/build/linux/x64/release -czf \
             "dist/wkaitedesk-$version-linux-x86_64.tar.gz" bundle
           (cd dist && sha256sum * > SHA256SUMS.linux)
@@ -330,6 +334,24 @@ jobs:
           Compress-Archive -Path "$release\*" `
             -DestinationPath "dist\wkaitedesk-$version-windows-x64.zip" -Force
 
+          # MSI：WiX 4.0.5，先按 wkaitedesk 名称预处理，再构建解决方案。
+          python res/msi/preprocess.py -d $release --app-name wkaitedesk `
+            --version $version --revision-version 0 --manufacturer wkaite
+          if (-not (Get-Command nuget -ErrorAction SilentlyContinue)) {
+            choco install nuget.commandline -y --no-progress
+            $env:Path = "C:\ProgramData\chocolatey\bin;$env:Path"
+          }
+          nuget restore res\msi\msi.sln -PackagesDirectory res\msi\packages
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild `
+            -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
+          & $msbuild res\msi\msi.sln /restore /m `
+            /p:Configuration=Release /p:Platform=x64
+          $msi = Get-ChildItem "res\msi\Package\bin\x64\Release\*.msi" |
+            Select-Object -First 1
+          if (-not $msi) { throw "未找到 MSI 输出" }
+          Copy-Item $msi.FullName "dist\wkaitedesk-$version-windows-x64.msi" -Force
+
       - name: 上传构建产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -440,6 +462,9 @@ jobs:
             "dist/wkaitedesk-$version-macos-arm64.zip"
           hdiutil create -volname "wkaitedesk" -srcfolder "$app" -ov -format UDZO \
             "dist/wkaitedesk-$version-macos-arm64.dmg"
+          pkgbuild --component "$app" --install-location /Applications \
+            --identifier cn.wkaite.wkaitedesk --version "$version" \
+            "dist/wkaitedesk-$version-macos-arm64.pkg"
 
       - name: 上传构建产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -717,6 +742,16 @@ jobs:
             --target-platform android-arm64,android-arm \
             --no-tree-shake-icons
 
+      - name: 编译 Android 通用 APK
+        working-directory: flutter
+        timeout-minutes: 45
+        env:
+          GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g'
+        run: |
+          timeout 2400 flutter build apk --release \
+            --target-platform android-arm64,android-arm \
+            --no-tree-shake-icons
+
       - name: 编译 Android AAB
         working-directory: flutter
         timeout-minutes: 45
@@ -736,6 +771,8 @@ jobs:
             "dist/wkaitedesk-$version-android-arm64-v8a.apk"
           cp flutter/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
             "dist/wkaitedesk-$version-android-armeabi-v7a.apk"
+          cp flutter/build/app/outputs/flutter-apk/app-release.apk \
+            "dist/wkaitedesk-$version-android-universal.apk"
           cp flutter/build/app/outputs/bundle/release/app-release.aab \
             "dist/wkaitedesk-$version-android.aab"
 
@@ -790,7 +827,21 @@ jobs:
           find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%P\n' \
             | sort | xargs -r sha256sum > SHA256SUMS
           {
+            version="${{ needs.bridge.outputs.version }}"
             echo "本次发布只包含构建成功的平台产物。"
+            echo
+            echo "| 平台 | 推荐下载 | 说明 |"
+            echo "| --- | --- | --- |"
+            echo "| Windows | wkaitedesk-$version-windows-x64.msi | 推荐，标准安装 |"
+            echo "| Windows 免安装 | wkaitedesk-$version-windows-x64-install.exe | 便携安装器 |"
+            echo "| Debian/Ubuntu | wkaitedesk-$version-linux-x86_64.deb | 推荐 |"
+            echo "| Fedora/RHEL | wkaitedesk-$version-linux-x86_64.rpm | 推荐 |"
+            echo "| 任意 Linux | wkaitedesk-$version-linux-x86_64.AppImage | 单文件，依赖系统 GTK |"
+            echo "| macOS | wkaitedesk-$version-macos-arm64.dmg | 推荐 |"
+            echo "| macOS 部署 | wkaitedesk-$version-macos-arm64.pkg | 静默/批量安装 |"
+            echo "| Android | wkaitedesk-$version-android-universal.apk | 推荐，兼容 arm64/armv7 |"
+            echo "| Android 商店 | wkaitedesk-$version-android.aab | 上架用 |"
+            echo "| iOS | wkaitedesk-$version-ios-unsigned.ipa | 需自行签名 |"
             echo
             echo "| 构建 | 结果 |"
             echo "| --- | --- |"
