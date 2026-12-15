@@ -333,6 +333,8 @@ jobs:
     needs: bridge
     runs-on: macos-15
     timeout-minutes: 240
+    env:
+      RUST_VERSION: '1.80'
     steps:
       - name: 获取源码
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -438,6 +440,8 @@ jobs:
     needs: bridge
     runs-on: macos-15
     timeout-minutes: 240
+    env:
+      RUST_VERSION: '1.80'
     steps:
       - name: 获取源码
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
