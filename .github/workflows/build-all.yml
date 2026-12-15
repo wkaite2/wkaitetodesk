@@ -82,16 +82,35 @@ jobs:
       - name: 生成桥接
         shell: bash
         run: |
+          set +e
           flutter_rust_bridge_codegen \
+            --no-build-runner \
             --rust-input ./src/flutter_ffi.rs \
             --dart-output ./flutter/lib/generated_bridge.dart \
-            --c-output ./flutter/macos/Runner/bridge_generated.h
+            --c-output ./flutter/macos/Runner/bridge_generated.h \
+            2>&1 | tee /tmp/codegen.log
+          rc=${PIPESTATUS[0]}
+          if [[ $rc -ne 0 ]]; then
+            msg="$(tail -n 30 /tmp/codegen.log | tr '\n' ' ' | cut -c1-1500)"
+            echo "::error title=桥接生成失败::$msg"
+            exit $rc
+          fi
           mkdir -p flutter/ios/Runner
           cp flutter/macos/Runner/bridge_generated.h flutter/ios/Runner/bridge_generated.h
 
       - name: 生成 Freezed 代码
+        shell: bash
         working-directory: flutter
-        run: dart run build_runner build --delete-conflicting-outputs
+        run: |
+          set +e
+          dart run build_runner build --delete-conflicting-outputs \
+            2>&1 | tee /tmp/build_runner.log
+          rc=${PIPESTATUS[0]}
+          if [[ $rc -ne 0 ]]; then
+            msg="$(tail -n 30 /tmp/build_runner.log | tr '\n' ' ' | cut -c1-1500)"
+            echo "::error title=Freezed 生成失败::$msg"
+            exit $rc
+          fi
 
       - name: 校验桥接产物
         shell: bash
