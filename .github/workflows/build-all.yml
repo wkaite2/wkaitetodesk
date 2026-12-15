@@ -21,7 +21,7 @@ concurrency:
 env:
   FLUTTER_VERSION: '3.24.5'
   RUST_VERSION: '1.75'
-  CARGO_NDK_VERSION: '3.5.7'
+  CARGO_NDK_VERSION: '3.5.4'
   ANDROID_NDK_VERSION: '27.0.12077973'
   VCPKG_COMMIT: '9e593bb18ea69cc5095e012465dcd675a822ed0d'
 
@@ -663,7 +663,15 @@ jobs:
       - name: 编译 Rust JNI 库
         shell: bash
         run: |
-          cargo ndk --platform 22 --bindgen -t arm64-v8a -t armeabi-v7a \
+          ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          # hwcodec 的 bindgen 0.59 只读全局 BINDGEN_EXTRA_CLANG_ARGS，
+          # 因此按 ABI 分别设置 NDK sysroot 后各构建一次。
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$ndk/sysroot -I$ndk/sysroot/usr/include -I$ndk/sysroot/usr/include/aarch64-linux-android"
+          cargo ndk --platform 22 -t arm64-v8a \
+            -o flutter/android/app/src/main/jniLibs \
+            build --locked --release --features flutter,hwcodec
+          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$ndk/sysroot -I$ndk/sysroot/usr/include -I$ndk/sysroot/usr/include/arm-linux-androideabi"
+          cargo ndk --platform 22 -t armeabi-v7a \
             -o flutter/android/app/src/main/jniLibs \
             build --locked --release --features flutter,hwcodec
           test -s flutter/android/app/src/main/jniLibs/arm64-v8a/liblibrustdesk.so
