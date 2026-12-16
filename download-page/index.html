@@ -148,6 +148,20 @@
   .footer a { color: #bcd2ee; }
   .footer a:hover { color: var(--yellow); }
   .pill-link { color: var(--blue); }
+  .table-wrap { overflow-x: auto; }
+  table.files { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.files th, table.files td {
+    padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top;
+  }
+  table.files th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  table.files td.file-name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px; word-break: break-all; min-width: 260px;
+  }
+  table.files td:last-child { white-space: nowrap; }
+  table.files td a { color: var(--blue); font-weight: 600; }
+  table.files td a:hover { color: var(--yellow); }
+  table.files tr:last-child td { border-bottom: 0; }
   @media (max-width: 820px) {
     .grid { grid-template-columns: 1fr; }
     .topbar { align-items: flex-start; }
@@ -208,7 +222,22 @@
           GitHub
         </a>
       </div>
-      <div class="note">没有管理员权限？可下载 <a class="pill-link" href="/files/wkaitedesk-1.5.5-windows-x64-install.exe" download>便携安装器 install.exe</a>（26.0 MB）。</div>
+
+      <div class="file" style="margin-top:10px">
+        <div class="name">wkaitedesk-1.5.5-windows-x64-install.exe</div>
+        <div class="meta"><span>EXE 便携安装器 · 免管理员</span><span><b>26.0 MB</b></span></div>
+      </div>
+      <div class="actions">
+        <a class="btn teal" href="/files/wkaitedesk-1.5.5-windows-x64-install.exe" download>
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg>
+          本站下载 EXE
+        </a>
+        <a class="btn" href="https://github.com/wkaite2/wkaitetodesk/releases/download/v1.5.5/wkaitedesk-1.5.5-windows-x64-install.exe">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg>
+          GitHub
+        </a>
+      </div>
+      <div class="note">MSI 适合标准安装；EXE 便携版不写系统安装目录，适合没有管理员权限的机器。</div>
     </article>
 
     <article class="card" data-os="linux">
@@ -364,6 +393,49 @@
 565a34585e079ee8eb32ec2a02130407bf2d9f19b8ea5641e85872d13ed4d4cb  wkaitedesk-1.5.5-windows-x64-install.exe
 15a096dba1591a25f02c85f026e22918bf4e65c39160878f82242d42d105cc1a  wkaitedesk-1.5.5-windows-x64.msi</pre>
       </details>
+    </div>
+  </section>
+
+  <section class="section">
+    <h3>全部安装包</h3>
+    <div class="panel table-wrap">
+      <table class="files">
+        <thead>
+          <tr><th>文件</th><th>平台</th><th>大小</th><th>下载</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="file-name">wkaitedesk-1.5.5-windows-x64.msi</td>
+            <td>Windows</td><td>25.6 MB</td>
+            <td><a href="/files/wkaitedesk-1.5.5-windows-x64.msi" download>本站</a> · <a href="https://github.com/wkaite2/wkaitetodesk/releases/download/v1.5.5/wkaitedesk-1.5.5-windows-x64.msi">GitHub</a></td>
+          </tr>
+          <tr>
+            <td class="file-name">wkaitedesk-1.5.5-windows-x64-install.exe</td>
+            <td>Windows</td><td>26.0 MB</td>
+            <td><a href="/files/wkaitedesk-1.5.5-windows-x64-install.exe" download>本站</a> · <a href="https://github.com/wkaite2/wkaitetodesk/releases/download/v1.5.5/wkaitedesk-1.5.5-windows-x64-install.exe">GitHub</a></td>
+          </tr>
+          <tr>
+            <td class="file-name">wkaitedesk-1.5.5-linux-x86_64.deb</td>
+            <td>Linux</td><td>24.9 MB</td>
+            <td><a href="/files/wkaitedesk-1.5.5-linux-x86_64.deb" download>本站</a> · <a href="https://github.com/wkaite2/wkaitetodesk/releases/download/v1.5.5/wkaitedesk-1.5.5-linux-x86_64.deb">GitHub</a></td>
+          </tr>
+          <tr>
+            <td class="file-name">wkaitedesk-1.5.5-macos-arm64.dmg</td>
+            <td>macOS</td><td>40.0 MB</td>
+            <td><a href="/files/wkaitedesk-1.5.5-macos-arm64.dmg" download>本站</a> · <a href="https://github.com/wkaite2/wkaitetodesk/releases/download/v1.5.5/wkaitedesk-1.5.5-macos-arm64.dmg">GitHub</a></td>
+          </tr>
+          <tr>
+            <td class="file-name">wkaitedesk-1.5.5-android-universal.apk</td>
+            <td>Android</td><td>52.6 MB</td>
+            <td><a href="/files/wkaitedesk-1.5.5-android-universal.apk" download>本站</a> · <a href="https://github.com/wkaite2/wkaitetodesk/releases/download/v1.5.5/wkaitedesk-1.5.5-android-universal.apk">GitHub</a></td>
+          </tr>
+          <tr>
+            <td class="file-name">wkaitedesk-1.5.5-ios-unsigned.ipa</td>
+            <td>iOS</td><td>29.7 MB</td>
+            <td><a href="/files/wkaitedesk-1.5.5-ios-unsigned.ipa" download>本站</a> · <a href="https://github.com/wkaite2/wkaitetodesk/releases/download/v1.5.5/wkaitedesk-1.5.5-ios-unsigned.ipa">GitHub</a></td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </section>
 
