@@ -139,7 +139,7 @@ class PlatformFFI {
   Future<void> init(String appType) async {
     _appType = appType;
     final dylib = isAndroid
-        ? DynamicLibrary.open('libwkaitedesk.so')
+        ? DynamicLibrary.open('librustdesk.so')
         : isLinux
             ? _openLinuxCoreLib()
             : isWindows

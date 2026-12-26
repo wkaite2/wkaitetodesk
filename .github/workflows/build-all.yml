@@ -798,8 +798,16 @@ jobs:
           cargo ndk --platform 22 -t armeabi-v7a \
             -o flutter/android/app/src/main/jniLibs \
             build --locked --release --features flutter,hwcodec
-          test -s flutter/android/app/src/main/jniLibs/arm64-v8a/liblibrustdesk.so
-          test -s flutter/android/app/src/main/jniLibs/armeabi-v7a/liblibrustdesk.so
+          # Kotlin 和 Flutter 必须加载同一个 Rust 库，且两种 ABI 都需要 NDK 的 C++ 运行库。
+          for abi in arm64-v8a armeabi-v7a; do
+            case "$abi" in
+              arm64-v8a) triple=aarch64-linux-android ;;
+              armeabi-v7a) triple=arm-linux-androideabi ;;
+            esac
+            dir="flutter/android/app/src/main/jniLibs/$abi"
+            mv "$dir/liblibrustdesk.so" "$dir/librustdesk.so"
+            cp "$ndk/sysroot/usr/lib/$triple/libc++_shared.so" "$dir/"
+          done
 
       - name: 保存 vcpkg 二进制缓存
         if: always()
@@ -832,8 +840,12 @@ jobs:
         run: |
           version="${{ needs.bridge.outputs.version }}"
           mkdir -p dist
-          cp flutter/build/app/outputs/flutter-apk/app-release.apk \
-            "dist/wkaitedesk-$version-android-universal.apk"
+          apk=flutter/build/app/outputs/flutter-apk/app-release.apk
+          for abi in arm64-v8a armeabi-v7a; do
+            unzip -tq "$apk" "lib/$abi/librustdesk.so" "lib/$abi/libc++_shared.so"
+            unzip -p "$apk" "lib/$abi/libapp.so" | grep -aF 'librustdesk.so' >/dev/null
+          done
+          cp "$apk" "dist/wkaitedesk-$version-android-universal.apk"
 
       - name: 上传构建产物
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
