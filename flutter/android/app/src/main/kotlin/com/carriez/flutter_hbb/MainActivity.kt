@@ -388,6 +388,10 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
 
                 }
+                "set_linux_keyboard_active" -> {
+                    rdClipboardManager?.isLinuxKeyboardActive = call.arguments == true
+                    result.success(true)
+                }
                 "try_sync_clipboard" -> {
                     rdClipboardManager?.syncClipboard(true)
                     result.success(true)

@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:bot_toast/bot_toast.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -2832,10 +2833,18 @@ class CanvasModel with ChangeNotifier {
       return;
     }
     _timerMobileRestoreCanvasOffset = Timer(Duration(milliseconds: 100), () {
+      final previousSize = _size;
       updateSize();
-      _x = targetOffset.dx;
-      _y = targetOffset.dy;
-      _scale = targetScale;
+      if (defaultTargetPlatform == TargetPlatform.android &&
+          _scale != targetScale) {
+        // Keep the area zoomed while typing centered as the viewport grows.
+        _x += (_size.width - previousSize.width) / 2;
+        _y += (_size.height - previousSize.height) / 2;
+      } else {
+        _x = targetOffset.dx;
+        _y = targetOffset.dy;
+        _scale = targetScale;
+      }
       _offsetBeforeMobileSoftKeyboard = null;
       _scaleBeforeMobileSoftKeyboard = null;
       notifyListeners();

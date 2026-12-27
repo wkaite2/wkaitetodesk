@@ -10,18 +10,16 @@ void main() {
     expect(androidTrackpadDelta(delta, 1), delta);
   });
 
-  const pad = '1111';
   test('pinyin, partial commits and cancellation only send selected text', () {
-    var committed = pad;
+    var committed = '';
     final sent = <String>[];
     void update(String text, [String composing = '']) {
       final value = TextEditingValue(
-        text: pad + text + composing,
-        composing: TextRange(
-            start: pad.length + text.length,
-            end: pad.length + text.length + composing.length),
+        text: text + composing,
+        composing:
+            TextRange(start: text.length, end: text.length + composing.length),
       );
-      final edit = androidKeyboardEdit(committed, value, pad);
+      final edit = androidKeyboardEdit(committed, value);
       committed = edit.committed;
       expect(edit.backspaces, 0);
       if (edit.insert.isNotEmpty) sent.add(edit.insert);
@@ -39,10 +37,36 @@ void main() {
   });
 
   test('a corrected candidate replaces only the previous committed suffix', () {
-    final edit = androidKeyboardEdit(
-        '$pad你好世介', const TextEditingValue(text: '$pad你好世界'), pad);
+    final edit =
+        androidKeyboardEdit('你好世介', const TextEditingValue(text: '你好世界'));
     expect(edit.backspaces, 1);
     expect(edit.insert, '界');
-    expect(androidKeyboardEdit(pad, TextEditingValue.empty, pad).backspaces, 1);
+  });
+
+  test('a comma after composing pinyin is sent once, after its word', () {
+    for (final comma in [',', '，']) {
+      final pending = androidKeyboardEdit(
+          '好',
+          TextEditingValue(
+              text: '好ni$comma', composing: const TextRange(start: 1, end: 3)));
+      expect(pending.insert, isEmpty);
+      final done = androidKeyboardEdit(
+          pending.committed, TextEditingValue(text: '好你$comma'));
+      expect(done.backspaces, 0);
+      expect(done.insert, '你$comma');
+    }
+  });
+
+  test('real ones are editable text and clearing the IME does not replay them',
+      () {
+    const digits = TextEditingValue(text: '1111');
+    expect(androidKeyboardEdit('', digits).insert, digits.text);
+    final correction =
+        androidKeyboardEdit(digits.text, const TextEditingValue(text: '112'));
+    expect(correction.backspaces, 2);
+    expect(correction.insert, '2');
+    final reset = androidKeyboardEdit(digits.text, TextEditingValue.empty);
+    expect(reset.insert, isEmpty);
+    expect(reset.backspaces, 1);
   });
 }

@@ -8,11 +8,11 @@ Offset androidTrackpadDelta(Offset delta, double scale) =>
     delta * min(1.0, 2 * scale);
 
 ({String committed, int backspaces, String insert}) androidKeyboardEdit(
-    String previous, TextEditingValue value, String padding) {
+    String previous, TextEditingValue value) {
   final composing = value.isComposingRangeValid && !value.composing.isCollapsed;
-  final committed = composing
-      ? value.text.replaceRange(value.composing.start, value.composing.end, '')
-      : value.text;
+  // Punctuation after an unfinished pinyin syllable must wait for the word.
+  final committed =
+      composing ? value.text.substring(0, value.composing.start) : value.text;
   if (committed.startsWith(previous)) {
     return (
       committed: committed,
@@ -33,15 +33,11 @@ Offset androidTrackpadDelta(Offset delta, double scale) =>
       oldChars.current == newChars.current) {
     prefix += oldChars.current.length;
   }
-  final insert = committed.substring(prefix);
-  // The leading ones are local padding for Backspace. An IME resetting its
-  // buffer must never erase that many characters on the remote computer.
-  final inPadding = padding.startsWith(previous.substring(0, prefix + 1));
   return (
     committed: committed,
-    backspaces: inPadding
-        ? (insert.isEmpty ? 1 : 0)
-        : previous.substring(prefix).characters.length,
-    insert: insert
+    // Clearing the IME buffer must not erase the entire session's input.
+    backspaces:
+        committed.isEmpty ? 1 : previous.substring(prefix).characters.length,
+    insert: committed.substring(prefix)
   );
 }

@@ -39,9 +39,14 @@ class RdClipboardManager(private val clipboardManager: ClipboardManager) {
     //
     // It's okay to that `rustEnableClientClipboard(false)` is called after `rustUpdateClipboard`,
     // though the `lastUpdatedClipData` will be set to null once.
+    @Volatile
     private var lastUpdatedClipData: ClipData? = null
+    @Volatile
     private var isClientEnabled = true;
+    @Volatile
     private var _isCaptureStarted = false;
+    @Volatile
+    var isLinuxKeyboardActive = false
 
     val isCaptureStarted: Boolean
         get() = _isCaptureStarted
@@ -54,7 +59,8 @@ class RdClipboardManager(private val clipboardManager: ClipboardManager) {
             // Ignore the `isClipboardDataEqual()` check if it's a host operation.
             // Because it's an action manually triggered by the user.
             if (isClient) {
-                if (lastUpdatedClipData != null && isClipboardDataEqual(clipData, lastUpdatedClipData!!)) {
+                val previous = lastUpdatedClipData
+                if (previous != null && isClipboardDataEqual(clipData, previous)) {
                     Log.d(logTag, "Clipboard data is the same as last update, ignore")
                     return
                 }
@@ -141,6 +147,7 @@ class RdClipboardManager(private val clipboardManager: ClipboardManager) {
     @Keep
     fun rustEnableClientClipboard(enable: Boolean) {
         Log.d(logTag, "rustEnableClientClipboard: enable: $enable")
+        if (isClientEnabled == enable) return
         isClientEnabled = enable
         lastUpdatedClipData = null
     }
@@ -155,6 +162,9 @@ class RdClipboardManager(private val clipboardManager: ClipboardManager) {
 
     @Keep
     fun rustUpdateClipboard(clips: ByteArray) {
+        // The first X11 keymap notification can replay a clipboard from
+        // before the session, when there is no previous item to compare.
+        if (isLinuxKeyboardActive && isClientEnabled && !isCaptureStarted) return
         val clips = MultiClipboards.parseFrom(clips)
         var mimeTypes = mutableListOf<String>()
         var text: String? = null
@@ -196,6 +206,13 @@ class RdClipboardManager(private val clipboardManager: ClipboardManager) {
             return
         }
         val clipData = ClipData(clipDescription, item)
+        // X11 keymap changes during Unicode input can resend an unchanged
+        // clipboard. Do not overwrite a newer local copy with that replay.
+        val previous = lastUpdatedClipData
+        if (isClientEnabled && !isCaptureStarted && previous != null &&
+            isClipboardDataEqual(clipData, previous)) {
+            return
+        }
         val parcel = Parcel.obtain()
         val isTooLarge = try {
             clipData.writeToParcel(parcel, 0)

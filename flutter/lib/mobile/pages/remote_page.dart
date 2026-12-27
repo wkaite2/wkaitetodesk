@@ -27,7 +27,8 @@ import '../android_remote_input.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 
-final initText = '1' * 1024;
+// Android IMEs can copy the entire editable buffer through InputConnection.
+final initText = isAndroid ? '' : '1' * 1024;
 
 // Workaround for Android (default input method, Microsoft SwiftKey keyboard) when using physical keyboard.
 // When connecting a physical keyboard, `KeyEvent.physicalKey.usbHidUsage` are wrong is using Microsoft SwiftKey keyboard.
@@ -92,6 +93,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Timer? _timer;
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
+  bool _androidWasPaused = false;
   String _value = '';
   late Future<void> _androidInput = Future.value();
   Orientation? _currentOrientation;
@@ -190,6 +192,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> dispose() async {
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
+    if (isAndroid && gFFI.ffiModel.isPeerLinux) {
+      gFFI.invokeMethod("set_linux_keyboard_active", false);
+    }
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
     // platform call), so if the app is backgrounded while this page is disposing,
@@ -227,7 +232,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    // An Android input-method picker also causes inactive -> resumed.
+    // Only leaving the app should import the phone clipboard on return.
+    if (isAndroid && state == AppLifecycleState.paused) _androidWasPaused = true;
+    if (state == AppLifecycleState.resumed &&
+        (!isAndroid || _androidWasPaused)) {
+      _androidWasPaused = false;
       trySyncClipboard();
     }
   }
@@ -286,6 +296,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       );
 
   void onSoftKeyboardChanged(bool visible) {
+    if (isAndroid && gFFI.ffiModel.isPeerLinux) {
+      gFFI.invokeMethod("set_linux_keyboard_active", visible && _showEdit);
+    }
     if (!visible) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
       // [pi.version.isNotEmpty] -> check ready or not, avoid login without soft-keyboard
@@ -374,7 +387,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   TextEditingValue _formatAndroidInput(
       TextEditingValue oldValue, TextEditingValue value) {
-    final edit = androidKeyboardEdit(_value, value, initText);
+    final edit = androidKeyboardEdit(_value, value);
     _value = edit.committed;
     final text = edit.insert;
     if (edit.backspaces == 0 && text.isEmpty) return value;
@@ -620,8 +633,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                     child: isWebDesktop
                         ? getBodyForDesktopWithListener()
                         : SafeArea(
-                            child:
-                                OrientationBuilder(builder: (ctx, orientation) {
+                            child: OrientationBuilder(builder: (ctx, layout) {
+                              // The Android IME can make a portrait body wider
+                              // than it is tall without rotating the window.
+                              final orientation = isAndroid
+                                  ? MediaQuery.orientationOf(ctx)
+                                  : layout;
                               if (_currentOrientation != orientation) {
                                 Timer(const Duration(milliseconds: 200), () {
                                   gFFI.dialogManager
@@ -819,6 +836,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   : TextFormField(
                       textInputAction: TextInputAction.newline,
                       autocorrect: false,
+                      enableInteractiveSelection: !isAndroid,
                       // Flutter 3.16.9 Android.
                       // `enableSuggestions` causes secure keyboard to be shown.
                       // https://github.com/flutter/flutter/issues/139143
@@ -828,7 +846,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       focusNode: _mobileFocusNode,
                       maxLines: null,
                       controller: _textController,
-                      // trick way to make backspace work always
                       keyboardType: TextInputType.multiline,
                       // `onChanged` may be called depending on the input method if this widget is wrapped in
                       // `Focus(onKeyEvent: ..., child: ...)`
@@ -1086,13 +1103,26 @@ class KeyHelpTools extends StatefulWidget {
 }
 
 class _KeyHelpToolsState extends State<KeyHelpTools> {
-  var _more = true;
+  var _more = !isAndroid;
   var _fn = false;
   var _pin = false;
   final _keyboardVisibilityController = KeyboardVisibilityController();
   final _key = GlobalKey();
 
   InputModel get inputModel => gFFI.inputModel;
+
+  @override
+  void didUpdateWidget(KeyHelpTools oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (isAndroid && oldWidget.keyboardIsVisible && !widget.keyboardIsVisible) {
+      if (!_pin) _more = false;
+      final keyboard = HardwareKeyboard.instance;
+      if (!keyboard.isControlPressed) inputModel.ctrl = false;
+      if (!keyboard.isMetaPressed) inputModel.command = false;
+      if (!keyboard.isAltPressed) inputModel.alt = false;
+      if (!keyboard.isShiftPressed) inputModel.shift = false;
+    }
+  }
 
   Widget wrap(String text, void Function() onPressed,
       {bool? active, IconData? icon}) {
@@ -1192,6 +1222,14 @@ class _KeyHelpToolsState extends State<KeyHelpTools> {
                 },
               ),
           active: _more),
+      // Some IMEs only request deletion of text in the local buffer, which
+      // is empty when the user opens the keyboard over existing remote text.
+      if (isAndroid && widget.keyboardIsVisible)
+        wrap('', () {
+          if (inputModel.keyboardInputAllowed && !inputModel.isViewOnly) {
+            inputModel.inputKey('VK_BACK');
+          }
+        }, icon: Icons.backspace_outlined),
     ];
     final fn = <Widget>[
       SizedBox(width: 9999),
