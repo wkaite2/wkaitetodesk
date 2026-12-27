@@ -23,6 +23,7 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
+import '../android_remote_input.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 
@@ -92,6 +93,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   bool _showBar = !isWebDesktop;
   bool _showGestureHelp = false;
   String _value = '';
+  late Future<void> _androidInput = Future.value();
   Orientation? _currentOrientation;
   final _uniqueKey = UniqueKey();
   Timer? _iosKeyboardWorkaroundTimer;
@@ -368,6 +370,70 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     } else {
       inputChar(newStr);
     }
+  }
+
+  TextEditingValue _formatAndroidInput(
+      TextEditingValue oldValue, TextEditingValue value) {
+    final edit = androidKeyboardEdit(_value, value, initText);
+    _value = edit.committed;
+    final text = edit.insert;
+    if (edit.backspaces == 0 && text.isEmpty) return value;
+    bool allowed() =>
+        mounted &&
+        !gFFI.closed &&
+        gFFI.id == widget.id &&
+        inputModel.keyboardInputAllowed &&
+        inputModel.keyboardPerm &&
+        !inputModel.isViewOnly &&
+        !inputModel.isViewCamera;
+    if (!allowed()) return value;
+
+    final alt = inputModel.alt;
+    final ctrl = inputModel.ctrl;
+    final shift = inputModel.shift;
+    final command = inputModel.command;
+    Future<void> key(String name) => bind.sessionInputKey(
+        sessionId: sessionId,
+        name: name,
+        down: false,
+        press: true,
+        alt: alt,
+        ctrl: ctrl,
+        shift: shift,
+        command: command);
+
+    // The bridge runs calls in parallel. Preserve commit order, including
+    // Backspace before a replacement, without delaying the local IME.
+    _androidInput = _androidInput.then((_) async {
+      for (var i = 0; i < edit.backspaces; i++) {
+        if (!allowed()) return;
+        await key('VK_BACK');
+      }
+      if (text.isEmpty || !allowed()) return;
+      // X11 can clear a temporary key mapping before the application reads
+      // it. The individual Unicode key path keeps the mappings available.
+      final x11Text = gFFI.ffiModel.isPeerLinux &&
+          !gFFI.ffiModel.pi.isWayland &&
+          !(alt || ctrl || shift || command) &&
+          text.runes.any((c) => c > 127);
+      if (text.length == 1 || x11Text) {
+        for (final rune in text.runes) {
+          if (!allowed()) return;
+          final char = String.fromCharCode(rune);
+          await key(switch (char) {
+            '\n' => 'VK_RETURN',
+            ' ' => 'VK_SPACE',
+            _ => char,
+          });
+        }
+      } else {
+        await bind.sessionInputString(sessionId: sessionId, value: text);
+      }
+    }).catchError((Object error, StackTrace stack) {
+      FlutterError.reportError(
+          FlutterErrorDetails(exception: error, stack: stack));
+    });
+    return value;
   }
 
   void _handleNonIOSSoftKeyboardInput(String newValue) {
@@ -772,7 +838,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       //      2. The button will trigger `onKeyEvent` if the text field is empty.
                       // ko/zh/ja input method: the button will trigger `onKeyEvent`
                       //                     and the event will not popup if `KeyEventResult.handled` is returned.
-                      onChanged: handleSoftKeyboardInput,
+                      // Finishing composition can leave the text unchanged,
+                      // in which case onChanged does not fire.
+                      inputFormatters: isAndroid
+                          ? [TextInputFormatter.withFunction(_formatAndroidInput)]
+                          : null,
+                      onChanged: isAndroid ? null : handleSoftKeyboardInput,
                     ).workaroundFreezeLinuxMint(),
             ),
           ];
@@ -1287,12 +1358,14 @@ class CursorPaint extends StatelessWidget {
       factor = s / mins;
     }
     final s2 = s < mins ? mins : s;
+    // The hotspot belongs to the enlarged cursor, not to the scaled desktop.
+    final hotScale = isAndroid && !ffiModel.touchMode ? 1.0 : factor;
     final adjust = c.getAdjustY();
     return CustomPaint(
       painter: ImagePainter(
           image: image,
-          x: (m.x - hotx) * factor + c.x / s2,
-          y: (m.y - hoty) * factor + (c.y + adjust) / s2,
+          x: m.x * factor - hotx * hotScale + c.x / s2,
+          y: m.y * factor - hoty * hotScale + (c.y + adjust) / s2,
           scale: s2),
     );
   }

@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/mobile/android_remote_input.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/input_model.dart';
 
@@ -114,6 +115,9 @@ class _RawTouchGestureDetectorRegionState
   FfiModel get ffiModel => widget.ffiModel;
   InputModel get inputModel => widget.inputModel;
   bool get handleTouch => (isDesktop || isWebDesktop) || ffiModel.touchMode;
+  Offset _panDelta(Offset delta) => isAndroid && !handleTouch
+      ? androidTrackpadDelta(delta, ffi.canvasModel.scale)
+      : delta;
   SessionID get sessionId => ffi.sessionId;
   bool get canvasLocked => isMobile && ffi.canvasModel.locked;
 
@@ -339,7 +343,8 @@ class _RawTouchGestureDetectorRegionState
     }
     if (!handleTouch) {
       if (isSpecialHoldDragActive) return;
-      await ffi.cursorModel.updatePan(d.delta, d.localPosition, handleTouch);
+      await ffi.cursorModel
+          .updatePan(_panDelta(d.delta), d.localPosition, handleTouch);
     }
   }
 
@@ -418,7 +423,8 @@ class _RawTouchGestureDetectorRegionState
     if (inputModel.relativeMouseMode.value) {
       await inputModel.sendMobileRelativeMouseMove(d.delta.dx, d.delta.dy);
     } else {
-      await ffi.cursorModel.updatePan(d.delta, d.localPosition, handleTouch);
+      await ffi.cursorModel
+          .updatePan(_panDelta(d.delta), d.localPosition, handleTouch);
     }
   }
 
@@ -468,7 +474,8 @@ class _RawTouchGestureDetectorRegionState
       // Calculate delta manually to avoid the jumpy behavior.
       final delta = d.focalPoint - _lastSpecialHoldDragFocalPoint;
       _lastSpecialHoldDragFocalPoint = d.focalPoint;
-      await ffi.cursorModel.updatePan(delta * 2.0, d.focalPoint, handleTouch);
+      await ffi.cursorModel
+          .updatePan(_panDelta(delta * 2.0), d.focalPoint, handleTouch);
       return;
     }
 
